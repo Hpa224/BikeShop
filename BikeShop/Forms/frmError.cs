@@ -59,7 +59,7 @@ namespace BikeShop.Forms
             cboSeverity.DropDownStyle = ComboBoxStyle.DropDownList;
             cboSeverity.SelectedIndex = 0;
             dtpStartDate.Value = DateTime.Today.AddDays(-30);
-            dtpEndDate.Value = DateTime.Today;
+            dtpEndDate.Value = DateTime.Now;
             ready = true;
             LoadErrors();
         }
@@ -67,8 +67,15 @@ namespace BikeShop.Forms
         private void LoadErrors()
         {
             if (!ready) return;
-            DateTime start = dtpStartDate.Value.Date;
-            DateTime end = dtpEndDate.Value.Date;
+            DateTime start = dtpStartDate.Value;
+            DateTime end = dtpEndDate.Value;
+
+            start = new DateTime(start.Year, start.Month,
+                start.Day, start.Hour, start.Minute, 0);
+
+            end = new DateTime(end.Year, end.Month,
+                end.Day, end.Hour, end.Minute, 0);
+
             if (useDateRange && start > end)
             {
                 MessageBox.Show(this, "Start date cannot be after the end date.",
@@ -83,7 +90,7 @@ namespace BikeShop.Forms
                 var query = db.ErrorLogs.AsNoTracking();
                 if (useDateRange)
                 {
-                    DateTime exclusiveEnd = end.AddDays(1);
+                    DateTime exclusiveEnd = end.AddMinutes(1);
                     query = query.Where(x => x.ErrorTime >= start && x.ErrorTime < exclusiveEnd);
                 }
                 if (!string.IsNullOrWhiteSpace(searchTerm))
@@ -127,9 +134,9 @@ namespace BikeShop.Forms
 
         private void btnSearch2_Click(object sender, EventArgs e)
         {
-            if (dtpStartDate.Value.Date > dtpEndDate.Value.Date)
+            if (dtpStartDate.Value > dtpEndDate.Value)
             {
-                MessageBox.Show(this, "Start date cannot be after the end date.", "Invalid Date Range",
+                MessageBox.Show(this, "Start date and time cannot be after the end date and time.", "Invalid Date Range",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 dtpStartDate.Focus();
                 return;
@@ -183,7 +190,7 @@ namespace BikeShop.Forms
             txtSearch.Clear();
             cboSeverity.SelectedIndex = 0;
             dtpStartDate.Value = DateTime.Today.AddDays(-30);
-            dtpEndDate.Value = DateTime.Today;
+            dtpEndDate.Value = DateTime.Now;
             ready = true;
             LoadErrors();
         }
