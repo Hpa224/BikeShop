@@ -30,9 +30,9 @@ namespace BikeShop.Forms
 
         private readonly SalesOrder order;
 
-        /// <summary>Opens the receipt with a sample order (for testing the form on its own).</summary>
-        public frmReceipt() : this(SampleData.CreateSampleOrder())
+        public frmReceipt()
         {
+            InitializeComponent();
         }
 
         public frmReceipt(SalesOrder order)
@@ -58,8 +58,12 @@ namespace BikeShop.Forms
 
         private void frmReceipt_Load(object sender, EventArgs e)
         {
-            Text = $"Sales Receipt – {order.SalesOrderNumber}";
+            if (order == null)
+            {
+                return;
+            }
 
+            Text = $"Sales Receipt – {order.SalesOrderNumber}";
             Customer? c = order.Customer;
             lblCustomerName.Text = c?.FullName ?? "(no customer)";
             var bill = new StringBuilder();
