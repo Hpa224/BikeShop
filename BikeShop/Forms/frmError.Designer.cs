@@ -76,7 +76,7 @@
             // 
             label1.AutoSize = true;
             label1.Font = new Font("Calibri", 14.25F, FontStyle.Bold, GraphicsUnit.Point, 0);
-            label1.Location = new Point(246, 119);
+            label1.Location = new Point(341, 118);
             label1.Name = "label1";
             label1.Size = new Size(27, 23);
             label1.TabIndex = 6;
@@ -89,7 +89,7 @@
             btnSearch2.FlatStyle = FlatStyle.Flat;
             btnSearch2.Font = new Font("Segoe UI", 12F, FontStyle.Bold, GraphicsUnit.Point, 0);
             btnSearch2.ForeColor = Color.White;
-            btnSearch2.Location = new Point(401, 114);
+            btnSearch2.Location = new Point(591, 115);
             btnSearch2.Name = "btnSearch2";
             btnSearch2.Size = new Size(85, 30);
             btnSearch2.TabIndex = 7;
@@ -213,20 +213,22 @@
             // 
             // dtpStartDate
             // 
+            dtpStartDate.CustomFormat = "MM/dd/yyyy hh:mm tt";
             dtpStartDate.Font = new Font("Calibri", 14.25F, FontStyle.Regular, GraphicsUnit.Point, 0);
-            dtpStartDate.Format = DateTimePickerFormat.Short;
+            dtpStartDate.Format = DateTimePickerFormat.Custom;
             dtpStartDate.Location = new Point(124, 113);
             dtpStartDate.Name = "dtpStartDate";
-            dtpStartDate.Size = new Size(116, 31);
+            dtpStartDate.Size = new Size(211, 31);
             dtpStartDate.TabIndex = 12;
             // 
             // dtpEndDate
             // 
+            dtpEndDate.CustomFormat = "MM/dd/yyyy hh:mm tt";
             dtpEndDate.Font = new Font("Calibri", 14.25F, FontStyle.Regular, GraphicsUnit.Point, 0);
-            dtpEndDate.Format = DateTimePickerFormat.Short;
-            dtpEndDate.Location = new Point(279, 113);
+            dtpEndDate.Format = DateTimePickerFormat.Custom;
+            dtpEndDate.Location = new Point(374, 113);
             dtpEndDate.Name = "dtpEndDate";
-            dtpEndDate.Size = new Size(116, 31);
+            dtpEndDate.Size = new Size(211, 31);
             dtpEndDate.TabIndex = 13;
             // 
             // btnDetails
