@@ -28,6 +28,9 @@ namespace BikeShop.Models
 
         public override string ToString()
         {
+            // No address on file
+            if (string.IsNullOrWhiteSpace(AddressLine1) && string.IsNullOrWhiteSpace(City)) return "";
+
             var sb = new StringBuilder();
             sb.AppendLine(AddressLine1);
             if (!string.IsNullOrWhiteSpace(AddressLine2)) sb.AppendLine(AddressLine2);
