@@ -1,4 +1,6 @@
 ﻿using BikeShop.Helpers;
+using Microsoft.EntityFrameworkCore;
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -11,7 +13,9 @@ namespace BikeShop.Forms
 {
     public partial class frmError : Form
     {
-        private int? selectedErrorId = null;
+        private bool ready;
+        private bool useDateRange;
+        private string searchTerm = string.Empty;
         [System.Runtime.InteropServices.DllImport("gdi32.dll")]
         private static extern IntPtr CreateRoundRectRgn(
             int nLeftRect,
@@ -50,87 +54,138 @@ namespace BikeShop.Forms
 
         private void frmError_Load(object sender, EventArgs e)
         {
+            txtSearch.Text = string.Empty;
+            txtSearch.PlaceholderText = "Message or error ID...";
+            cboSeverity.DropDownStyle = ComboBoxStyle.DropDownList;
             cboSeverity.SelectedIndex = 0;
+            dtpStartDate.Value = DateTime.Today.AddDays(-30);
+            dtpEndDate.Value = DateTime.Today;
+            ready = true;
+            LoadErrors();
         }
 
-        private void comboBox1_SelectedIndexChanged(object sender, EventArgs e)
+        private void LoadErrors()
         {
-        }
-
-        private void dgvErrorLogs_CellContentClick(object sender, DataGridViewCellEventArgs e)
-        {
-            MessageBox.Show(this, "Error selected.");
-        }
-
-        private void btnSearch2_Click(object sender, EventArgs e)
-        {
-            if (dtpStartDate.Value > dtpEndDate.Value)
+            if (!ready) return;
+            DateTime start = dtpStartDate.Value.Date;
+            DateTime end = dtpEndDate.Value.Date;
+            if (useDateRange && start > end)
             {
-                MessageBox.Show("Start date cannot be after the end date.",
-                                "Invalid Date Range",
-                                MessageBoxButtons.OK,
-                                MessageBoxIcon.Warning);
-
+                MessageBox.Show(this, "Start date cannot be after the end date.",
+                    "Invalid Date Range", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 dtpStartDate.Focus();
                 return;
             }
+
+            try
+            {
+                using var db = DatabaseHelper.CreateContext();
+                var query = db.ErrorLogs.AsNoTracking();
+                if (useDateRange)
+                {
+                    DateTime exclusiveEnd = end.AddDays(1);
+                    query = query.Where(x => x.ErrorTime >= start && x.ErrorTime < exclusiveEnd);
+                }
+                if (!string.IsNullOrWhiteSpace(searchTerm))
+                {
+                    string term = searchTerm;
+                    if (int.TryParse(term, out int id))
+                        query = query.Where(x => x.ErrorLogId == id || x.ErrorNumber == id || x.ErrorMessage.Contains(term));
+                    else
+                        query = query.Where(x => x.ErrorMessage.Contains(term));
+                }
+                // SQL Server severity: 0 informational, 1-10 warning (UI convention),
+                // 11+ error. Application exceptions without SQL severity are errors.
+                switch (cboSeverity.SelectedIndex)
+                {
+                    case 1: query = query.Where(x => x.ErrorSeverity == null || x.ErrorSeverity >= 11); break;
+                    case 2: query = query.Where(x => x.ErrorSeverity >= 1 && x.ErrorSeverity <= 10); break;
+                    case 3: query = query.Where(x => x.ErrorSeverity == 0); break;
+                }
+                var errors = query.OrderByDescending(x => x.ErrorTime)
+                    .ThenByDescending(x => x.ErrorLogId).ToList();
+                dgvErrorLogs.Rows.Clear();
+                foreach (var error in errors)
+                    dgvErrorLogs.Rows.Add(error.ErrorLogId, error.ErrorTime.ToString("MM/dd/yyyy HH:mm:ss"),
+                        error.ErrorNumber, error.ErrorSeverity?.ToString() ?? "N/A", error.ErrorMessage);
+                dgvErrorLogs.ClearSelection();
+                dgvErrorLogs.CurrentCell = null;
+            }
+            catch (Exception ex)
+            {
+                dgvErrorLogs.Rows.Clear();
+                ErrorLogger.Log(ex);
+                MessageBox.Show(this, "Unable to load errors: " + ex.GetBaseException().Message,
+                    "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void comboBox1_SelectedIndexChanged(object sender, EventArgs e) => LoadErrors();
+        private void dgvErrorLogs_CellContentClick(object sender, DataGridViewCellEventArgs e) { }
+        private void dgvErrorLogs_CellClick(object sender, DataGridViewCellEventArgs e) { }
+        private void txtSearch_TextChanged(object sender, EventArgs e) { }
+
+        private void btnSearch2_Click(object sender, EventArgs e)
+        {
+            if (dtpStartDate.Value.Date > dtpEndDate.Value.Date)
+            {
+                MessageBox.Show(this, "Start date cannot be after the end date.", "Invalid Date Range",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                dtpStartDate.Focus();
+                return;
+            }
+            useDateRange = true;
+            LoadErrors();
         }
 
         private void btnSearch_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtSearch.Text))
-            {
-                MessageBox.Show(this, "Please enter an error message or ID.");
-                return;
-            }
+            searchTerm = txtSearch.Text.Trim();
+            LoadErrors();
         }
 
         private void btnDetails_Click(object sender, EventArgs e)
         {
-            if (dgvErrorLogs.SelectedRows.Count == 0)
+            if (dgvErrorLogs.SelectedRows.Count == 0 ||
+                dgvErrorLogs.SelectedRows[0].Cells["ErrorLogID"].Value is not int id)
             {
-                MessageBox.Show("Please select an error record.",
-                                "No Error Selected",
-                                MessageBoxButtons.OK,
-                                MessageBoxIcon.Warning);
-
-                dgvErrorLogs.Focus();
+                MessageBox.Show(this, "Please select an error record.", "No Error Selected",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-
-            using var db = DatabaseHelper.CreateContext();
-            var error = db.ErrorLogs.Find(selectedErrorId.Value);
-
-            if (error != null)
+            try
             {
+                using var db = DatabaseHelper.CreateContext();
+                var error = db.ErrorLogs.Find(id);
+                if (error == null)
+                {
+                    MessageBox.Show(this, "This error record no longer exists.");
+                    LoadErrors();
+                    return;
+                }
                 using var form = new frmErrorDetails(error);
                 form.ShowDialog(this);
             }
+            catch (Exception ex)
+            {
+                ErrorLogger.Log(ex);
+                MessageBox.Show(this, "Unable to open error details: " + ex.GetBaseException().Message);
+            }
         }
 
-        private void btnBack_Click(object sender, EventArgs e)
-        {
-            this.Close();
-        }
+        private void btnBack_Click(object sender, EventArgs e) => Close();
 
         private void btnRefresh_Click(object sender, EventArgs e)
         {
-            MessageBox.Show(this, "Refresh button selected.");
-        }
-
-        private void txtSearch_TextChanged(object sender, EventArgs e)
-        {
-
-        }
-
-        private void dgvErrorLogs_CellClick(object sender, DataGridViewCellEventArgs e)
-        {
-            if (e.RowIndex < 0) {
-                return;
-            }
-
-            selectedErrorId = Convert.ToInt32(
-            dgvErrorLogs.Rows[e.RowIndex].Cells["colErrorLogID"].Value);
+            ready = false;
+            useDateRange = false;
+            searchTerm = string.Empty;
+            txtSearch.Clear();
+            cboSeverity.SelectedIndex = 0;
+            dtpStartDate.Value = DateTime.Today.AddDays(-30);
+            dtpEndDate.Value = DateTime.Today;
+            ready = true;
+            LoadErrors();
         }
     }
 }
