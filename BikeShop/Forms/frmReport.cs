@@ -92,6 +92,12 @@ namespace BikeShop.Forms
             DateTime startDate = dtpStartDate.Value;
             DateTime endDate = dtpEndDate.Value;
 
+            startDate = new DateTime(startDate.Year, startDate.Month,
+                startDate.Day, startDate.Hour, startDate.Minute, 0);
+
+            endDate = new DateTime(endDate.Year, endDate.Month,
+                endDate.Day, endDate.Hour, endDate.Minute, 0);
+
             if (startDate > endDate)
             {
                 MessageBox.Show("Start date cannot be after the end date.",

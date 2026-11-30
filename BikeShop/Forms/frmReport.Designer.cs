@@ -80,7 +80,7 @@
             dtpEndDate.CustomFormat = "MM/dd/yyyy hh:mm tt";
             dtpEndDate.Font = new Font("Calibri", 14.25F, FontStyle.Regular, GraphicsUnit.Point, 0);
             dtpEndDate.Format = DateTimePickerFormat.Custom;
-            dtpEndDate.Location = new Point(433, 43);
+            dtpEndDate.Location = new Point(423, 43);
             dtpEndDate.Name = "dtpEndDate";
             dtpEndDate.Size = new Size(217, 31);
             dtpEndDate.TabIndex = 28;
@@ -90,7 +90,7 @@
             dtpStartDate.CustomFormat = "MM/dd/yyyy hh:mm tt";
             dtpStartDate.Font = new Font("Calibri", 14.25F, FontStyle.Regular, GraphicsUnit.Point, 0);
             dtpStartDate.Format = DateTimePickerFormat.Custom;
-            dtpStartDate.Location = new Point(178, 43);
+            dtpStartDate.Location = new Point(168, 43);
             dtpStartDate.Name = "dtpStartDate";
             dtpStartDate.Size = new Size(216, 31);
             dtpStartDate.TabIndex = 27;
@@ -201,7 +201,7 @@
             btnGenerate.FlatStyle = FlatStyle.Flat;
             btnGenerate.Font = new Font("Segoe UI", 12F, FontStyle.Bold, GraphicsUnit.Point, 0);
             btnGenerate.ForeColor = Color.White;
-            btnGenerate.Location = new Point(656, 42);
+            btnGenerate.Location = new Point(646, 42);
             btnGenerate.Name = "btnGenerate";
             btnGenerate.Size = new Size(98, 30);
             btnGenerate.TabIndex = 22;
@@ -213,7 +213,7 @@
             // 
             label1.AutoSize = true;
             label1.Font = new Font("Calibri", 14.25F, FontStyle.Bold, GraphicsUnit.Point, 0);
-            label1.Location = new Point(400, 46);
+            label1.Location = new Point(390, 46);
             label1.Name = "label1";
             label1.Size = new Size(27, 23);
             label1.TabIndex = 21;
@@ -223,7 +223,7 @@
             // 
             lblDate.AutoSize = true;
             lblDate.Font = new Font("Calibri", 14.25F, FontStyle.Bold, GraphicsUnit.Point, 0);
-            lblDate.Location = new Point(66, 46);
+            lblDate.Location = new Point(56, 46);
             lblDate.Name = "lblDate";
             lblDate.Size = new Size(106, 23);
             lblDate.TabIndex = 20;
