@@ -91,6 +91,8 @@
             // 
             // cboCustomer
             // 
+            cboCustomer.AutoCompleteMode = AutoCompleteMode.Append;
+            cboCustomer.AutoCompleteSource = AutoCompleteSource.ListItems;
             cboCustomer.DropDownStyle = ComboBoxStyle.DropDownList;
             cboCustomer.Font = new Font("Calibri", 9F, FontStyle.Regular, GraphicsUnit.Point, 0);
             cboCustomer.FormattingEnabled = true;
