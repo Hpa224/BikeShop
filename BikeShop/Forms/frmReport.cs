@@ -89,8 +89,14 @@ namespace BikeShop.Forms
 
         private void btnSearch2_Click(object sender, EventArgs e)
         {
-            DateTime startDate = dtpStartDate.Value.Date;
-            DateTime endDate = dtpEndDate.Value.Date;
+            DateTime startDate = dtpStartDate.Value;
+            DateTime endDate = dtpEndDate.Value;
+
+            startDate = new DateTime(startDate.Year, startDate.Month,
+                startDate.Day, startDate.Hour, startDate.Minute, 0);
+
+            endDate = new DateTime(endDate.Year, endDate.Month,
+                endDate.Day, endDate.Hour, endDate.Minute, 0);
 
             if (startDate > endDate)
             {
@@ -103,7 +109,7 @@ namespace BikeShop.Forms
                 return;
             }
 
-            LoadSales(startDate, endDate.AddDays(1));
+            LoadSales(startDate, endDate.AddMinutes(1));
         }
 
         private void btnBack_Click(object sender, EventArgs e)
