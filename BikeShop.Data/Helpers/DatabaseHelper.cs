@@ -14,6 +14,8 @@ namespace BikeShop.Helpers
                 "..",
                 "..",
                 "..",
+                "..",
+                "BikeShop.Data",
                 "Database",
                 "BikeStore.mdf"));
 
