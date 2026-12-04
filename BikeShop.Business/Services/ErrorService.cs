@@ -28,13 +28,17 @@ namespace BikeShop.Business.Services
 
         public void Log(Exception ex)
         {
+            Exception baseException = ex.GetBaseException();
+
             var error = new ErrorLog
             {
-                ErrorTime = DateTime.Now, UserName = Environment.UserName,
-                ErrorNumber = ex.HResult, ErrorProcedure = ex.TargetSite?.Name,
-                ErrorMessage = ex.Message
+                ErrorTime = DateTime.Now,
+                UserName = Environment.UserName,
+                ErrorNumber = baseException.HResult,
+                ErrorProcedure = ex.TargetSite?.Name,
+                ErrorMessage = baseException.Message
             };
-            if (ex.GetBaseException() is SqlException sqlEx)
+            if (baseException is SqlException sqlEx)
             {
                 error.ErrorNumber = sqlEx.Number;
                 error.ErrorSeverity = sqlEx.Class;
