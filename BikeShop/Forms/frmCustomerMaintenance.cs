@@ -295,8 +295,12 @@ namespace BikeShop.Forms
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
                 if (answer != DialogResult.Yes) return;
 
-                service.DeleteCustomer(selectedCustomerId.Value);
-
+                if (!service.DeleteCustomer(selectedCustomerId.Value))
+                {
+                    MessageBox.Show(this, "Unable to delete the customer.",
+                        "Delete Customer");
+                    return;
+                }
                 MessageBox.Show(this, $"Customer {name} was deleted.", "Customer Deleted");
                 LoadCustomers();
                 ClearScreen();
