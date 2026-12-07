@@ -6,6 +6,7 @@ using System.Data;
 using System.Drawing;
 using System.Text;
 using System.Windows.Forms;
+using BikeShop.Business.Services;
 
 namespace BikeShop.Forms
 {
@@ -63,11 +64,10 @@ namespace BikeShop.Forms
             }
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-                var user = db.Users.FirstOrDefault(u => u.Username == username);
+                AuthenticationService auth = new AuthenticationService();
 
-                if (user == null || !PasswordHelper.VerifyPassword(
-                    password, user.PasswordHash, user.PasswordSalt))
+
+                if (!auth.Login(username, password))
                 {
                     MessageBox.Show(this, "Invalid username or password.");
                     return;

@@ -19,10 +19,10 @@ namespace BikeShop
 
             using (var login = new frmlogin())
             {
-                if (login.ShowDialog() == DialogResult.OK)
-                {
-                    Application.Run(new frmMainMenu());
-                }
+               if (login.ShowDialog() == DialogResult.OK)
+               {
+                   Application.Run(new frmMainMenu());
+               }
             }
 
             //Application.Run(new frmMainMenu());

@@ -1,4 +1,6 @@
-﻿using BikeShop.Entities;
+﻿using BikeShop.Business.Services;
+using BikeShop.Data.Repositories;
+using BikeShop.Entities;
 using BikeShop.Helpers;
 using System;
 using System.Collections.Generic;
@@ -59,12 +61,8 @@ namespace BikeShop.Forms
         {
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-
-                var categories = db.ProductCategories
-                    .OrderBy(c => c.Name)
-                    .ToList();
-
+                ProductService service = new ProductService();
+                var categories = service.GetCategories();
                 var filterCategories = categories.ToList();
 
                 filterCategories.Insert(0, new BikeShop.Entities.ProductCategory
@@ -93,33 +91,12 @@ namespace BikeShop.Forms
         {
             try
             {
+                ProductService service = new ProductService();
+                int? categoryId = cboCategory.SelectedValue is int id
+                    ? id
+                    : null;
 
-                using var db = DatabaseHelper.CreateContext();
-                var query = db.Products.AsQueryable();
-
-                if (!string.IsNullOrWhiteSpace(txtSearch.Text))
-                {
-                    query = query.Where(p => p.Name.Contains(txtSearch.Text.Trim()));
-                }
-
-                if (cboCategory.SelectedValue is int categoryId && categoryId != 0)
-                {
-                    query = query.Where(p => p.ProductCategoryId == categoryId);
-                }
-
-                var products = query
-                    .Select(p => new
-                    {
-                        p.ProductId,
-                        p.ProductNumber,
-                        p.Name,
-                        p.ProductCategoryId,
-                        Category = p.ProductCategory != null
-                            ? p.ProductCategory.Name
-                            : "",
-                        p.ListPrice
-                    })
-                    .ToList();
+                var products = service.GetProducts(txtSearch.Text, categoryId);
                 dgvInventory.AutoGenerateColumns = false;
                 dgvInventory.DataSource = products;
                 dgvInventory.ClearSelection();
@@ -134,35 +111,43 @@ namespace BikeShop.Forms
 
         private bool validateData()
         {
-            if (string.IsNullOrWhiteSpace(txtProductName.Text))
+            ProductService service = new ProductService();
+
+            if (!service.IsValidProductName(txtProductName.Text))
             {
                 MessageBox.Show("Please enter a product name.");
                 txtProductName.Focus();
                 return false;
             }
 
-            if (string.IsNullOrWhiteSpace(txtProductNumber.Text))
+            if (!service.IsValidProductNumber(txtProductNumber.Text))
             {
                 MessageBox.Show("Please enter a product number.");
                 txtProductNumber.Focus();
                 return false;
             }
 
-            if (cboCategory2.SelectedIndex == -1)
+            int? categoryId = cboCategory2.SelectedValue is int id
+                ? id
+                : null;
+
+            if (!service.IsValidCategory(categoryId))
             {
                 MessageBox.Show("Please select a product category.");
                 cboCategory2.Focus();
                 return false;
             }
 
-            if (!decimal.TryParse(txtStandardCost.Text, out decimal cost) || cost <= 0)
+            if (!decimal.TryParse(txtStandardCost.Text, out decimal cost)
+                || !service.IsValidStandardCost(cost))
             {
                 MessageBox.Show("Please enter a valid standard cost.");
                 txtStandardCost.Focus();
                 return false;
             }
 
-            if (!decimal.TryParse(txtListPrice.Text, out decimal price) || price < 0)
+            if (!decimal.TryParse(txtListPrice.Text, out decimal price)
+                || !service.IsValidListPrice(price))
             {
                 MessageBox.Show("Please enter a valid list price.");
                 txtListPrice.Focus();
@@ -210,7 +195,6 @@ namespace BikeShop.Forms
 
             try
             {
-                using var db = DatabaseHelper.CreateContext();
                 var product = new BikeShop.Entities.Product
 
                 {
@@ -221,11 +205,10 @@ namespace BikeShop.Forms
                     ListPrice = decimal.Parse(txtListPrice.Text),
                     Color = string.IsNullOrWhiteSpace(txtColor.Text) ? null : txtColor.Text.Trim(),
                     Size = string.IsNullOrWhiteSpace(txtSize.Text) ? null : txtSize.Text.Trim(),
-                    SellStartDate = DateTime.Now
                 };
 
-                db.Products.Add(product);
-                db.SaveChanges();
+                ProductService service = new ProductService();
+                service.AddProduct(product);
             }
             catch (Exception ex)
             {
@@ -257,24 +240,25 @@ namespace BikeShop.Forms
             }
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-                var product = db.Products.Find(selectedProductId.Value);
+                var product = new BikeShop.Entities.Product
+                {
+                    ProductId = selectedProductId.Value,
+                    Name = txtProductName.Text.Trim(),
+                    ProductNumber = txtProductNumber.Text.Trim(),
+                    ProductCategoryId = (int)cboCategory2.SelectedValue,
+                    StandardCost = decimal.Parse(txtStandardCost.Text),
+                    ListPrice = decimal.Parse(txtListPrice.Text),
+                    Color = string.IsNullOrWhiteSpace(txtColor.Text) ? null : txtColor.Text.Trim(),
+                    Size = string.IsNullOrWhiteSpace(txtSize.Text) ? null : txtSize.Text.Trim()
+                };
 
-                if (product == null)
+                ProductService service = new ProductService();
+
+                if (!service.UpdateProduct(product))
                 {
                     MessageBox.Show("Product not found.");
                     return;
                 }
-
-                product.Name = txtProductName.Text.Trim();
-                product.ProductNumber = txtProductNumber.Text.Trim();
-                product.ProductCategoryId = (int)cboCategory2.SelectedValue;
-                product.StandardCost = decimal.Parse(txtStandardCost.Text);
-                product.ListPrice = decimal.Parse(txtListPrice.Text);
-                product.Color = string.IsNullOrWhiteSpace(txtColor.Text) ? null : txtColor.Text.Trim();
-                product.Size = string.IsNullOrWhiteSpace(txtSize.Text) ? null : txtSize.Text.Trim();
-                product.ModifiedDate = DateTime.Now;
-                db.SaveChanges();
             }
             catch (Exception ex)
             {
@@ -298,8 +282,8 @@ namespace BikeShop.Forms
 
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-                var product = db.Products.Find(selectedProductId.Value);
+                ProductService service = new ProductService();
+                var product = service.GetProduct(selectedProductId.Value);
 
                 if (product == null)
                 {
@@ -307,7 +291,7 @@ namespace BikeShop.Forms
                     return;
                 }
 
-                if (db.SalesOrderDetails.Any(s => s.ProductId == product.ProductId))
+                if (!service.CanDeleteProduct(product.ProductId))
                 {
                     MessageBox.Show("Cannot delete a product associated with existing sales.");
                     return;
@@ -324,8 +308,11 @@ namespace BikeShop.Forms
                     return;
                 }
 
-                db.Products.Remove(product);
-                db.SaveChanges();
+                if (!service.DeleteProduct(product.ProductId))
+                {
+                    MessageBox.Show("Product could not be deleted.");
+                    return;
+                }
             }
             catch (Exception ex)
             {
@@ -361,8 +348,8 @@ namespace BikeShop.Forms
             try
             {
                 int productId = Convert.ToInt32(dgvInventory.Rows[e.RowIndex].Cells["colProductID"].Value);
-                using var db = DatabaseHelper.CreateContext();
-                var product = db.Products.Find(productId);
+                ProductService service = new ProductService();
+                var product = service.GetProduct(productId);
 
                 if (product == null)
                 {

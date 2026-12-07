@@ -246,7 +246,7 @@
             cboAddressType.DropDownStyle = ComboBoxStyle.DropDownList;
             cboAddressType.Font = new Font("Calibri", 9F, FontStyle.Regular, GraphicsUnit.Point, 0);
             cboAddressType.FormattingEnabled = true;
-            cboAddressType.Items.AddRange(new object[] { "Main Office", "Shipping", "Home" });
+            cboAddressType.Items.AddRange(new object[] { "Main Office", "Shipping", "Billing", "Home", "Primary" });
             cboAddressType.Location = new Point(660, 68);
             cboAddressType.Name = "cboAddressType";
             cboAddressType.Size = new Size(128, 22);
@@ -310,6 +310,7 @@
             cboCountryRegion.Name = "cboCountryRegion";
             cboCountryRegion.Size = new Size(128, 22);
             cboCountryRegion.TabIndex = 23;
+            cboCountryRegion.SelectedIndexChanged += cboCountryRegion_SelectedIndexChanged;
             // 
             // lblCity
             // 

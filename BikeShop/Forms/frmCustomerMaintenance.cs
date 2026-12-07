@@ -5,9 +5,11 @@ using System.Data;
 using System.Drawing;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
+using BikeShop.Entities;
 using BikeShop.Helpers;
-using BikeShop.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace BikeShop.Forms
 {
@@ -23,7 +25,11 @@ namespace BikeShop.Forms
             int nHeightEllipse
         );
 
-        private Customer? selectedCustomer;
+        private const string PhoneMask = "000-000-0000";
+        private const string ZipMask = "00000";
+
+        private int? selectedCustomerId;
+        private int? selectedAddressId;
         private bool loadingGrid;
 
         public frmCustomerMaintenance()
@@ -64,180 +70,401 @@ namespace BikeShop.Forms
         private void frmCustomerMaintenance_Load(object sender, EventArgs e)
         {
             ValidationHelper.Title = "Customer Entry Error";
-            LoadCustomerGrid(SampleData.Customers);
             ClearScreen();
+            LoadCustomers();
         }
 
         // ---------------- Grid ----------------
 
-        private void LoadCustomerGrid(IEnumerable<Customer> customers)
+        /// <summary>
+        /// Loads customers into the grid. Blank search values are ignored,
+        /// so calling this with no arguments lists every customer.
+        /// </summary>
+        private void LoadCustomers(string firstName = "", string lastName = "", string email = "", string phone = "")
         {
-            loadingGrid = true;
-            dgvCustomers.Rows.Clear();
-            foreach (Customer c in customers.OrderBy(c => c.LastName).ThenBy(c => c.FirstName))
+            try
             {
-                int purchases = SampleData.Orders.Count(o => o.CustomerID == c.CustomerID);
-                int row = dgvCustomers.Rows.Add(c.CustomerID, c.FullName, c.Phone ?? "", c.EmailAddress ?? "", purchases);
-                dgvCustomers.Rows[row].Tag = c;
+                using var db = DatabaseHelper.CreateContext();
+                var query = db.Customers.AsNoTracking().AsQueryable();
+
+                if (firstName != "") query = query.Where(c => c.FirstName.Contains(firstName));
+                if (lastName != "") query = query.Where(c => c.LastName.Contains(lastName));
+                if (email != "") query = query.Where(c => c.EmailAddress != null && c.EmailAddress.Contains(email));
+                if (phone != "") query = query.Where(c => c.Phone != null && c.Phone.Contains(phone));
+
+                var customers = query
+                    .OrderBy(c => c.LastName)
+                    .ThenBy(c => c.FirstName)
+                    .Select(c => new
+                    {
+                        c.CustomerId,
+                        c.FirstName,
+                        c.LastName,
+                        c.Phone,
+                        c.EmailAddress,
+                        Purchases = c.SalesOrderHeaders.Count()
+                    })
+                    .ToList();
+
+                loadingGrid = true;
+                dgvCustomers.Rows.Clear();
+                foreach (var c in customers)
+                {
+                    int row = dgvCustomers.Rows.Add(c.CustomerId, $"{c.LastName}, {c.FirstName}",
+                        c.Phone ?? "", c.EmailAddress ?? "", c.Purchases);
+                    dgvCustomers.Rows[row].Tag = c.CustomerId;
+                }
+                dgvCustomers.ClearSelection();
+                loadingGrid = false;
             }
-            dgvCustomers.ClearSelection();
-            loadingGrid = false;
+            catch (Exception ex)
+            {
+                loadingGrid = false;
+                ErrorLogger.Log(ex);
+                MessageBox.Show(ex.GetBaseException().Message);
+            }
         }
 
         private void dgvCustomers_SelectionChanged(object sender, EventArgs e)
         {
             if (loadingGrid || dgvCustomers.SelectedRows.Count == 0) return;
 
-            selectedCustomer = dgvCustomers.SelectedRows[0].Tag as Customer;
-            if (selectedCustomer != null) DisplayCustomer(selectedCustomer);
+            if (dgvCustomers.SelectedRows[0].Tag is int customerId)
+            {
+                DisplayCustomer(customerId);
+            }
         }
 
-        private void DisplayCustomer(Customer c)
+        /// <summary>Reads one customer and their main address from the database into the fields.</summary>
+        private void DisplayCustomer(int customerId)
         {
-            txtFirstName.Text = c.FirstName;
-            txtLastName.Text = c.LastName;
-            mskPhone.Text = c.Phone;
-            txtMiddleName.Text = c.MiddleName;
-            cboTitle.SelectedIndex = cboTitle.FindStringExact(c.Title ?? "");
-            txtSuffix.Text = c.Suffix;
-            txtEmail.Text = c.EmailAddress;
-            txtCompanyName.Text = c.CompanyName;
+            try
+            {
+                using var db = DatabaseHelper.CreateContext();
+                Customer? c = db.Customers
+                    .AsNoTracking()
+                    .Include(x => x.CustomerAddresses)
+                        .ThenInclude(ca => ca.Address)
+                    .FirstOrDefault(x => x.CustomerId == customerId);
 
-            cboAddressType.SelectedIndex = cboAddressType.FindStringExact(c.Address.AddressType);
-            txtAddressLine1.Text = c.Address.AddressLine1;
-            txtAddressLine2.Text = c.Address.AddressLine2;
-            cboCountryRegion.SelectedIndex = cboCountryRegion.FindStringExact(c.Address.CountryRegion);
-            txtCity.Text = c.Address.City;
-            txtStateProvince.Text = c.Address.StateProvince;
-            mskPostalCode.Text = c.Address.PostalCode;
+                if (c == null)
+                {
+                    MessageBox.Show(this, "That customer no longer exists.", "Customers");
+                    LoadCustomers();
+                    return;
+                }
+
+                selectedCustomerId = c.CustomerId;
+
+                txtFirstName.Text = c.FirstName;
+                txtLastName.Text = c.LastName;
+                SetPhone(c.Phone);
+                txtMiddleName.Text = c.MiddleName;
+                SelectOrAdd(cboTitle, c.Title);
+                txtSuffix.Text = c.Suffix;
+                txtEmail.Text = c.EmailAddress;
+                txtCompanyName.Text = c.CompanyName;
+
+                // Use the Main Office address if there is one, otherwise the first address on file
+                CustomerAddress? link = c.CustomerAddresses.FirstOrDefault(ca => ca.AddressType == "Main Office")
+                                        ?? c.CustomerAddresses.FirstOrDefault();
+
+                if (link == null)
+                {
+                    selectedAddressId = null;
+                    cboAddressType.SelectedIndex = cboAddressType.FindStringExact("Main Office");
+                    txtAddressLine1.Clear();
+                    txtAddressLine2.Clear();
+                    cboCountryRegion.SelectedIndex = cboCountryRegion.FindStringExact("United States");
+                    txtCity.Clear();
+                    txtStateProvince.Clear();
+                    mskPostalCode.Clear();
+                }
+                else
+                {
+                    Address a = link.Address;
+                    selectedAddressId = a.AddressId;
+                    SelectOrAdd(cboAddressType, link.AddressType);
+                    txtAddressLine1.Text = a.AddressLine1;
+                    txtAddressLine2.Text = a.AddressLine2;
+                    SelectOrAdd(cboCountryRegion, a.CountryRegion);   // sets the zip mask for the country
+                    txtCity.Text = a.City;
+                    txtStateProvince.Text = a.StateProvince;
+                    SetPostalCode(a.PostalCode);
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorLogger.Log(ex);
+                MessageBox.Show(ex.GetBaseException().Message);
+            }
         }
 
         // ---------------- Buttons ----------------
 
         /// <summary>
         /// Finds customers that match whatever is typed in First Name, Last Name,
-        /// Phone or Email (partial matches).
+        /// Email or Phone (partial matches).
         /// </summary>
         private void btnFind_Click(object sender, EventArgs e)
         {
             string first = txtFirstName.Text.Trim();
             string last = txtLastName.Text.Trim();
             string email = txtEmail.Text.Trim();
-            string phone = mskPhone.MaskCompleted ? mskPhone.Text : "";
+            string phone = PhoneSearchText();
 
             if (first == "" && last == "" && email == "" && phone == "")
             {
-                // Nothing to search on: show everyone
-                LoadCustomerGrid(SampleData.Customers);
-                MessageBox.Show(this, "Type part of a first name, last name, email or a full phone number, then click Find.",
+                MessageBox.Show(this, "Type part of a first name, last name, email or phone number, then click Find.",
                     "Find Customer");
                 txtFirstName.Focus();
                 return;
             }
 
-            var matches = SampleData.Customers.Where(c =>
-                    (first == "" || c.FirstName.Contains(first, StringComparison.OrdinalIgnoreCase)) &&
-                    (last == "" || c.LastName.Contains(last, StringComparison.OrdinalIgnoreCase)) &&
-                    (email == "" || (c.EmailAddress ?? "").Contains(email, StringComparison.OrdinalIgnoreCase)) &&
-                    (phone == "" || c.Phone == phone))
-                .ToList();
+            LoadCustomers(first, last, email, phone);
 
-            if (matches.Count == 0)
+            if (dgvCustomers.Rows.Count == 0)
             {
                 MessageBox.Show(this, "No customers match what you entered.", "Find Customer");
                 txtFirstName.Focus();
                 return;
             }
 
-            LoadCustomerGrid(matches);
             dgvCustomers.Rows[0].Selected = true;
         }
 
         private void btnAdd_Click(object sender, EventArgs e)
         {
-            if (!IsValidData()) return;
+            if (!IsValidData(null)) return;
 
-            var customer = new Customer { CustomerID = SampleData.GetNextCustomerID() };
-            customer.Address.AddressID = customer.CustomerID;
-            PutCustomerData(customer);
-            SampleData.Customers.Add(customer);
+            try
+            {
+                using var db = DatabaseHelper.CreateContext();
+                DateTime now = DateTime.Now;
 
-            MessageBox.Show(this, $"Customer {customer.FullName} was added (ID {customer.CustomerID}).", "Customer Added");
-            LoadCustomerGrid(SampleData.Customers);
-            SelectCustomerRow(customer);
+                var customer = new Customer
+                {
+                    NameStyle = false,
+                    // Customers do not log in to this application, but the columns are required
+                    PasswordHash = "",
+                    PasswordSalt = "",
+                    Rowguid = Guid.NewGuid(),
+                    ModifiedDate = now
+                };
+                PutCustomerData(customer);
+
+                var address = new Address { Rowguid = Guid.NewGuid(), ModifiedDate = now };
+                PutAddressData(address);
+
+                customer.CustomerAddresses.Add(new CustomerAddress
+                {
+                    Address = address,
+                    AddressType = cboAddressType.Text,
+                    Rowguid = Guid.NewGuid(),
+                    ModifiedDate = now
+                });
+
+                db.Customers.Add(customer);
+                db.SaveChanges();
+
+                MessageBox.Show(this, $"Customer {customer.LastName}, {customer.FirstName} was added (ID {customer.CustomerId}).",
+                    "Customer Added");
+                LoadCustomers();
+                SelectCustomerRow(customer.CustomerId);
+            }
+            catch (Exception ex)
+            {
+                ErrorLogger.Log(ex);
+                MessageBox.Show(ex.GetBaseException().Message);
+            }
         }
 
         private void btnSave_Click(object sender, EventArgs e)
         {
-            if (selectedCustomer == null)
+            if (selectedCustomerId == null)
             {
                 MessageBox.Show(this, "Select a customer in the list before saving changes.\n" +
                     "To create a new customer, fill in the fields and click Add.", "Save Customer");
                 return;
             }
-            if (!IsValidData()) return;
+            if (!IsValidData(selectedCustomerId)) return;
 
-            PutCustomerData(selectedCustomer);
-            MessageBox.Show(this, $"Changes to {selectedCustomer.FullName} were saved.", "Customer Saved");
+            try
+            {
+                using var db = DatabaseHelper.CreateContext();
+                DateTime now = DateTime.Now;
 
-            Customer saved = selectedCustomer;
-            LoadCustomerGrid(SampleData.Customers);
-            SelectCustomerRow(saved);
+                Customer? customer = db.Customers
+                    .Include(c => c.CustomerAddresses)
+                        .ThenInclude(ca => ca.Address)
+                    .FirstOrDefault(c => c.CustomerId == selectedCustomerId);
+
+                if (customer == null)
+                {
+                    MessageBox.Show(this, "That customer no longer exists.", "Save Customer");
+                    LoadCustomers();
+                    ClearScreen();
+                    return;
+                }
+
+                PutCustomerData(customer);
+                customer.ModifiedDate = now;
+
+                CustomerAddress? link = customer.CustomerAddresses.FirstOrDefault(ca => ca.AddressId == selectedAddressId);
+                if (link == null)
+                {
+                    // Customer had no address on file yet
+                    var address = new Address { Rowguid = Guid.NewGuid(), ModifiedDate = now };
+                    PutAddressData(address);
+                    customer.CustomerAddresses.Add(new CustomerAddress
+                    {
+                        Address = address,
+                        AddressType = cboAddressType.Text,
+                        Rowguid = Guid.NewGuid(),
+                        ModifiedDate = now
+                    });
+                }
+                else
+                {
+                    PutAddressData(link.Address);
+                    link.Address.ModifiedDate = now;
+                    link.AddressType = cboAddressType.Text;
+                    link.ModifiedDate = now;
+                }
+
+                db.SaveChanges();
+
+                MessageBox.Show(this, $"Changes to {customer.LastName}, {customer.FirstName} were saved.", "Customer Saved");
+                int savedId = customer.CustomerId;
+                LoadCustomers();
+                SelectCustomerRow(savedId);
+            }
+            catch (Exception ex)
+            {
+                ErrorLogger.Log(ex);
+                MessageBox.Show(ex.GetBaseException().Message);
+            }
         }
 
         private void btnDelete_Click(object sender, EventArgs e)
         {
-            if (selectedCustomer == null)
+            if (selectedCustomerId == null)
             {
                 MessageBox.Show(this, "Select a customer in the list to delete.", "Delete Customer");
                 return;
             }
 
-            if (SampleData.Orders.Any(o => o.CustomerID == selectedCustomer.CustomerID))
+            try
             {
-                MessageBox.Show(this, $"{selectedCustomer.FullName} has purchases and cannot be deleted.", "Delete Customer");
-                return;
+                using var db = DatabaseHelper.CreateContext();
+
+                Customer? customer = db.Customers
+                    .Include(c => c.CustomerAddresses)
+                        .ThenInclude(ca => ca.Address)
+                    .FirstOrDefault(c => c.CustomerId == selectedCustomerId);
+
+                if (customer == null)
+                {
+                    LoadCustomers();
+                    ClearScreen();
+                    return;
+                }
+
+                string name = $"{customer.LastName}, {customer.FirstName}";
+
+                // Sales orders must keep their customer, so customers with purchases cannot be deleted
+                if (db.SalesOrderHeaders.Any(o => o.CustomerId == customer.CustomerId))
+                {
+                    MessageBox.Show(this, $"{name} has purchases and cannot be deleted.", "Delete Customer");
+                    return;
+                }
+
+                DialogResult answer = MessageBox.Show(this, $"Delete customer {name}?", "Confirm Delete",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                if (answer != DialogResult.Yes) return;
+
+                foreach (CustomerAddress link in customer.CustomerAddresses.ToList())
+                {
+                    int addressId = link.AddressId;
+                    db.CustomerAddresses.Remove(link);
+
+                    // Remove the address too unless another customer or an order still uses it
+                    bool addressInUse =
+                        db.CustomerAddresses.Any(ca => ca.AddressId == addressId && ca.CustomerId != customer.CustomerId) ||
+                        db.SalesOrderHeaders.Any(o => o.BillToAddressId == addressId || o.ShipToAddressId == addressId);
+                    if (!addressInUse)
+                    {
+                        db.Addresses.Remove(link.Address);
+                    }
+                }
+
+                db.Customers.Remove(customer);
+                db.SaveChanges();
+
+                MessageBox.Show(this, $"Customer {name} was deleted.", "Customer Deleted");
+                LoadCustomers();
+                ClearScreen();
             }
-
-            DialogResult answer = MessageBox.Show(this, $"Delete customer {selectedCustomer.FullName}?",
-                "Confirm Delete", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-            if (answer != DialogResult.Yes) return;
-
-            SampleData.Customers.Remove(selectedCustomer);
-            LoadCustomerGrid(SampleData.Customers);
-            ClearScreen();
+            catch (Exception ex)
+            {
+                ErrorLogger.Log(ex);
+                MessageBox.Show(ex.GetBaseException().Message);
+            }
         }
 
         private void btnClear_Click(object sender, EventArgs e)
         {
-            LoadCustomerGrid(SampleData.Customers);
+            LoadCustomers();
             ClearScreen();
         }
 
         private void btnPurchaseHistory_Click(object sender, EventArgs e)
         {
-            if (selectedCustomer == null)
+            if (selectedCustomerId == null)
             {
                 MessageBox.Show(this, "Select a customer to view purchase history.", "Purchase History");
                 return;
             }
 
-            var orders = SampleData.Orders.Where(o => o.CustomerID == selectedCustomer.CustomerID)
-                                          .OrderByDescending(o => o.OrderDate).ToList();
-            if (orders.Count == 0)
+            try
             {
-                MessageBox.Show(this, $"{selectedCustomer.FullName} has no purchases yet.", "Purchase History");
-                return;
-            }
+                using var db = DatabaseHelper.CreateContext();
 
-            var sb = new StringBuilder();
-            foreach (SalesOrder o in orders)
-            {
-                sb.AppendLine($"{o.SalesOrderNumber}   {o.OrderDate:d}   {o.ItemCount} item(s)   {o.TotalDue:c}");
+                var orders = db.SalesOrderHeaders
+                    .AsNoTracking()
+                    .Where(o => o.CustomerId == selectedCustomerId)
+                    .OrderByDescending(o => o.OrderDate)
+                    .Select(o => new
+                    {
+                        o.SalesOrderNumber,
+                        o.OrderDate,
+                        Items = o.SalesOrderDetails.Sum(d => (int?)d.OrderQty) ?? 0,
+                        o.TotalDue
+                    })
+                    .ToList();
+
+                string name = $"{txtLastName.Text.Trim()}, {txtFirstName.Text.Trim()}";
+
+                if (orders.Count == 0)
+                {
+                    MessageBox.Show(this, $"{name} has no purchases yet.", "Purchase History");
+                    return;
+                }
+
+                var sb = new StringBuilder();
+                foreach (var o in orders)
+                {
+                    sb.AppendLine($"{o.SalesOrderNumber}   {o.OrderDate:d}   {o.Items} item(s)   {o.TotalDue:c}");
+                }
+                sb.AppendLine();
+                sb.AppendLine($"Total purchases: {orders.Sum(o => o.TotalDue):c}");
+                MessageBox.Show(this, sb.ToString(), $"Purchase History - {name}");
             }
-            sb.AppendLine();
-            sb.AppendLine($"Total purchases: {orders.Sum(o => o.TotalDue):c}");
-            MessageBox.Show(this, sb.ToString(), $"Purchase History - {selectedCustomer.FullName}");
+            catch (Exception ex)
+            {
+                ErrorLogger.Log(ex);
+                MessageBox.Show(ex.GetBaseException().Message);
+            }
         }
 
         private void btnBack_Click(object sender, EventArgs e)
@@ -245,37 +472,71 @@ namespace BikeShop.Forms
             Close();
         }
 
+        /// <summary>US addresses use a 5-digit zip mask; other countries allow any postal code.</summary>
+        private void cboCountryRegion_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            bool unitedStates = cboCountryRegion.Text == "United States" || cboCountryRegion.SelectedIndex == -1;
+            string keep = mskPostalCode.Text;
+            mskPostalCode.Mask = unitedStates ? ZipMask : "";
+            mskPostalCode.MaxLength = 15;
+            if (!unitedStates) mskPostalCode.Text = keep.Trim();
+        }
+
         // ---------------- Validation ----------------
 
-        private bool IsValidData()
+        private bool IsValidData(int? customerId)
         {
             return
                 ValidationHelper.IsPresent(txtFirstName, "First Name") &&
                 ValidationHelper.IsPresent(txtLastName, "Last Name") &&
-                ValidationHelper.IsValidPhone(mskPhone, "Phone") &&
+                IsValidPhone() &&
                 ValidationHelper.IsPresent(txtEmail, "Email") &&
                 ValidationHelper.IsValidEmail(txtEmail, "Email") &&
-                IsUniqueEmail() &&
+                IsUniqueEmail(customerId) &&
                 ValidationHelper.IsSelected(cboAddressType, "Address Type") &&
                 ValidationHelper.IsPresent(txtAddressLine1, "Address") &&
                 ValidationHelper.IsSelected(cboCountryRegion, "Country") &&
                 ValidationHelper.IsPresent(txtCity, "City") &&
                 ValidationHelper.IsPresent(txtStateProvince, "State") &&
-                ValidationHelper.IsMaskCompleted(mskPostalCode, "Zip Code");
+                IsValidPostalCode();
         }
 
-        private bool IsUniqueEmail()
+        private bool IsValidPhone()
         {
-            string email = txtEmail.Text.Trim();
-            bool taken = SampleData.Customers.Any(c => c != selectedCustomer &&
-                string.Equals(c.EmailAddress, email, StringComparison.OrdinalIgnoreCase));
-            if (taken)
+            return mskPhone.Mask == ""
+                ? ValidationHelper.IsPresent(mskPhone, "Phone")
+                : ValidationHelper.IsValidPhone(mskPhone, "Phone");
+        }
+
+        private bool IsValidPostalCode()
+        {
+            return mskPostalCode.Mask == ""
+                ? ValidationHelper.IsPresent(mskPostalCode, "Zip Code")
+                : ValidationHelper.IsMaskCompleted(mskPostalCode, "Zip Code");
+        }
+
+        private bool IsUniqueEmail(int? customerId)
+        {
+            try
             {
-                MessageBox.Show(this, "Another customer already uses this email address.", ValidationHelper.Title);
-                txtEmail.Focus();
+                string email = txtEmail.Text.Trim();
+                using var db = DatabaseHelper.CreateContext();
+                bool taken = db.Customers.Any(c => c.EmailAddress == email &&
+                                                   (customerId == null || c.CustomerId != customerId));
+                if (taken)
+                {
+                    MessageBox.Show(this, "Another customer already uses this email address.", ValidationHelper.Title);
+                    txtEmail.Focus();
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                ErrorLogger.Log(ex);
+                MessageBox.Show(ex.GetBaseException().Message);
                 return false;
             }
-            return true;
         }
 
         // ---------------- Helpers ----------------
@@ -284,30 +545,85 @@ namespace BikeShop.Forms
         {
             c.FirstName = txtFirstName.Text.Trim();
             c.LastName = txtLastName.Text.Trim();
-            c.Phone = mskPhone.Text;
+            c.Phone = mskPhone.Text.Trim();
             c.MiddleName = NullIfBlank(txtMiddleName.Text);
             c.Title = cboTitle.SelectedIndex == -1 ? null : cboTitle.Text;
             c.Suffix = NullIfBlank(txtSuffix.Text);
             c.EmailAddress = txtEmail.Text.Trim();
             c.CompanyName = NullIfBlank(txtCompanyName.Text);
+        }
 
-            c.Address.AddressType = cboAddressType.Text;
-            c.Address.AddressLine1 = txtAddressLine1.Text.Trim();
-            c.Address.AddressLine2 = NullIfBlank(txtAddressLine2.Text);
-            c.Address.CountryRegion = cboCountryRegion.Text;
-            c.Address.City = txtCity.Text.Trim();
-            c.Address.StateProvince = txtStateProvince.Text.Trim();
-            c.Address.PostalCode = mskPostalCode.Text;
+        private void PutAddressData(Address a)
+        {
+            a.AddressLine1 = txtAddressLine1.Text.Trim();
+            a.AddressLine2 = NullIfBlank(txtAddressLine2.Text);
+            a.CountryRegion = cboCountryRegion.Text;
+            a.City = txtCity.Text.Trim();
+            a.StateProvince = txtStateProvince.Text.Trim();
+            a.PostalCode = mskPostalCode.Text.Trim();
         }
 
         private static string? NullIfBlank(string text) =>
             string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
-        private void SelectCustomerRow(Customer customer)
+        /// <summary>Selects a value in a combo box, adding it first if the database has a value the list doesn't.</summary>
+        private static void SelectOrAdd(ComboBox combo, string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                combo.SelectedIndex = -1;
+                return;
+            }
+            int index = combo.FindStringExact(value);
+            if (index == -1) index = combo.Items.Add(value);
+            combo.SelectedIndex = index;
+        }
+
+        /// <summary>
+        /// Phone numbers saved as ###-###-#### use the phone mask. Other formats already in the
+        /// database (e.g. international numbers) are shown as they are, without the mask.
+        /// </summary>
+        private void SetPhone(string? phone)
+        {
+            phone = (phone ?? "").Trim();
+            if (phone == "" || Regex.IsMatch(phone, @"^\d{3}-\d{3}-\d{4}$"))
+            {
+                mskPhone.Mask = PhoneMask;
+            }
+            else
+            {
+                mskPhone.Mask = "";
+                mskPhone.MaxLength = 25;
+            }
+            mskPhone.Text = phone;
+        }
+
+        private void SetPostalCode(string? postalCode)
+        {
+            postalCode = (postalCode ?? "").Trim();
+            if (mskPostalCode.Mask != "" && !Regex.IsMatch(postalCode, @"^\d{5}$"))
+            {
+                mskPostalCode.Mask = "";
+                mskPostalCode.MaxLength = 15;
+            }
+            mskPostalCode.Text = postalCode;
+        }
+
+        /// <summary>The phone digits typed so far, for a partial search (e.g. "305" or "305-555").</summary>
+        private string PhoneSearchText()
+        {
+            if (mskPhone.Mask == "") return mskPhone.Text.Trim();
+
+            mskPhone.TextMaskFormat = MaskFormat.IncludeLiterals;
+            string text = mskPhone.Text.Replace(" ", "").TrimEnd('-', '_');
+            return text.Trim('-');
+        }
+
+        private void SelectCustomerRow(int customerId)
         {
             foreach (DataGridViewRow row in dgvCustomers.Rows)
             {
-                if (row.Tag == customer)
+                if (row.Tag is int id && id == customerId)
                 {
                     row.Selected = true;
                     dgvCustomers.FirstDisplayedScrollingRowIndex = row.Index;
@@ -319,9 +635,11 @@ namespace BikeShop.Forms
         private void ClearScreen()
         {
             ValidationHelper.ClearControls(Controls);
-            cboAddressType.SelectedIndex = 0;      // Main Office
-            cboCountryRegion.SelectedIndex = 0;    // United States
-            selectedCustomer = null;
+            mskPhone.Mask = PhoneMask;
+            cboAddressType.SelectedIndex = cboAddressType.FindStringExact("Main Office");
+            cboCountryRegion.SelectedIndex = cboCountryRegion.FindStringExact("United States");
+            selectedCustomerId = null;
+            selectedAddressId = null;
             dgvCustomers.ClearSelection();
             txtFirstName.Focus();
         }
