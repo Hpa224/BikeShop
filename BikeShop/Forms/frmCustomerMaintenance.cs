@@ -7,9 +7,9 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
+using BikeShop.Business.Services;
 using BikeShop.Entities;
 using BikeShop.Helpers;
-using Microsoft.EntityFrameworkCore;
 
 namespace BikeShop.Forms
 {
@@ -84,27 +84,8 @@ namespace BikeShop.Forms
         {
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-                var query = db.Customers.AsNoTracking().AsQueryable();
-
-                if (firstName != "") query = query.Where(c => c.FirstName.Contains(firstName));
-                if (lastName != "") query = query.Where(c => c.LastName.Contains(lastName));
-                if (email != "") query = query.Where(c => c.EmailAddress != null && c.EmailAddress.Contains(email));
-                if (phone != "") query = query.Where(c => c.Phone != null && c.Phone.Contains(phone));
-
-                var customers = query
-                    .OrderBy(c => c.LastName)
-                    .ThenBy(c => c.FirstName)
-                    .Select(c => new
-                    {
-                        c.CustomerId,
-                        c.FirstName,
-                        c.LastName,
-                        c.Phone,
-                        c.EmailAddress,
-                        Purchases = c.SalesOrderHeaders.Count()
-                    })
-                    .ToList();
+                CustomerService service = new CustomerService();
+                var customers = service.GetCustomers(firstName, lastName, email, phone);
 
                 loadingGrid = true;
                 dgvCustomers.Rows.Clear();
@@ -135,17 +116,13 @@ namespace BikeShop.Forms
             }
         }
 
-        /// <summary>Reads one customer and their main address from the database into the fields.</summary>
+        /// <summary>Shows one customer and their main address in the fields.</summary>
         private void DisplayCustomer(int customerId)
         {
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-                Customer? c = db.Customers
-                    .AsNoTracking()
-                    .Include(x => x.CustomerAddresses)
-                        .ThenInclude(ca => ca.Address)
-                    .FirstOrDefault(x => x.CustomerId == customerId);
+                CustomerService service = new CustomerService();
+                Customer? c = service.GetCustomer(customerId);
 
                 if (c == null)
                 {
@@ -165,9 +142,7 @@ namespace BikeShop.Forms
                 txtEmail.Text = c.EmailAddress;
                 txtCompanyName.Text = c.CompanyName;
 
-                // Use the Main Office address if there is one, otherwise the first address on file
-                CustomerAddress? link = c.CustomerAddresses.FirstOrDefault(ca => ca.AddressType == "Main Office")
-                                        ?? c.CustomerAddresses.FirstOrDefault();
+                CustomerAddress? link = service.GetMainAddress(c);
 
                 if (link == null)
                 {
@@ -235,42 +210,22 @@ namespace BikeShop.Forms
 
         private void btnAdd_Click(object sender, EventArgs e)
         {
-            if (!IsValidData(null)) return;
+            if (!IsValidData()) return;
 
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-                DateTime now = DateTime.Now;
-
-                var customer = new Customer
-                {
-                    NameStyle = false,
-                    // Customers do not log in to this application, but the columns are required
-                    PasswordHash = "",
-                    PasswordSalt = "",
-                    Rowguid = Guid.NewGuid(),
-                    ModifiedDate = now
-                };
+                var customer = new Customer();
                 PutCustomerData(customer);
-
-                var address = new Address { Rowguid = Guid.NewGuid(), ModifiedDate = now };
+                var address = new Address();
                 PutAddressData(address);
 
-                customer.CustomerAddresses.Add(new CustomerAddress
-                {
-                    Address = address,
-                    AddressType = cboAddressType.Text,
-                    Rowguid = Guid.NewGuid(),
-                    ModifiedDate = now
-                });
+                CustomerService service = new CustomerService();
+                int customerId = service.AddCustomer(customer, address, cboAddressType.Text);
 
-                db.Customers.Add(customer);
-                db.SaveChanges();
-
-                MessageBox.Show(this, $"Customer {customer.LastName}, {customer.FirstName} was added (ID {customer.CustomerId}).",
+                MessageBox.Show(this, $"Customer {customer.LastName}, {customer.FirstName} was added (ID {customerId}).",
                     "Customer Added");
                 LoadCustomers();
-                SelectCustomerRow(customer.CustomerId);
+                SelectCustomerRow(customerId);
             }
             catch (Exception ex)
             {
@@ -287,19 +242,17 @@ namespace BikeShop.Forms
                     "To create a new customer, fill in the fields and click Add.", "Save Customer");
                 return;
             }
-            if (!IsValidData(selectedCustomerId)) return;
+            if (!IsValidData()) return;
 
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-                DateTime now = DateTime.Now;
+                var customer = new Customer { CustomerId = selectedCustomerId.Value };
+                PutCustomerData(customer);
+                var address = new Address();
+                PutAddressData(address);
 
-                Customer? customer = db.Customers
-                    .Include(c => c.CustomerAddresses)
-                        .ThenInclude(ca => ca.Address)
-                    .FirstOrDefault(c => c.CustomerId == selectedCustomerId);
-
-                if (customer == null)
+                CustomerService service = new CustomerService();
+                if (!service.UpdateCustomer(customer, address, cboAddressType.Text, selectedAddressId))
                 {
                     MessageBox.Show(this, "That customer no longer exists.", "Save Customer");
                     LoadCustomers();
@@ -307,37 +260,9 @@ namespace BikeShop.Forms
                     return;
                 }
 
-                PutCustomerData(customer);
-                customer.ModifiedDate = now;
-
-                CustomerAddress? link = customer.CustomerAddresses.FirstOrDefault(ca => ca.AddressId == selectedAddressId);
-                if (link == null)
-                {
-                    // Customer had no address on file yet
-                    var address = new Address { Rowguid = Guid.NewGuid(), ModifiedDate = now };
-                    PutAddressData(address);
-                    customer.CustomerAddresses.Add(new CustomerAddress
-                    {
-                        Address = address,
-                        AddressType = cboAddressType.Text,
-                        Rowguid = Guid.NewGuid(),
-                        ModifiedDate = now
-                    });
-                }
-                else
-                {
-                    PutAddressData(link.Address);
-                    link.Address.ModifiedDate = now;
-                    link.AddressType = cboAddressType.Text;
-                    link.ModifiedDate = now;
-                }
-
-                db.SaveChanges();
-
                 MessageBox.Show(this, $"Changes to {customer.LastName}, {customer.FirstName} were saved.", "Customer Saved");
-                int savedId = customer.CustomerId;
                 LoadCustomers();
-                SelectCustomerRow(savedId);
+                SelectCustomerRow(customer.CustomerId);
             }
             catch (Exception ex)
             {
@@ -354,26 +279,13 @@ namespace BikeShop.Forms
                 return;
             }
 
+            string name = $"{txtLastName.Text.Trim()}, {txtFirstName.Text.Trim()}";
+
             try
             {
-                using var db = DatabaseHelper.CreateContext();
+                CustomerService service = new CustomerService();
 
-                Customer? customer = db.Customers
-                    .Include(c => c.CustomerAddresses)
-                        .ThenInclude(ca => ca.Address)
-                    .FirstOrDefault(c => c.CustomerId == selectedCustomerId);
-
-                if (customer == null)
-                {
-                    LoadCustomers();
-                    ClearScreen();
-                    return;
-                }
-
-                string name = $"{customer.LastName}, {customer.FirstName}";
-
-                // Sales orders must keep their customer, so customers with purchases cannot be deleted
-                if (db.SalesOrderHeaders.Any(o => o.CustomerId == customer.CustomerId))
+                if (!service.CanDeleteCustomer(selectedCustomerId.Value))
                 {
                     MessageBox.Show(this, $"{name} has purchases and cannot be deleted.", "Delete Customer");
                     return;
@@ -383,23 +295,7 @@ namespace BikeShop.Forms
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
                 if (answer != DialogResult.Yes) return;
 
-                foreach (CustomerAddress link in customer.CustomerAddresses.ToList())
-                {
-                    int addressId = link.AddressId;
-                    db.CustomerAddresses.Remove(link);
-
-                    // Remove the address too unless another customer or an order still uses it
-                    bool addressInUse =
-                        db.CustomerAddresses.Any(ca => ca.AddressId == addressId && ca.CustomerId != customer.CustomerId) ||
-                        db.SalesOrderHeaders.Any(o => o.BillToAddressId == addressId || o.ShipToAddressId == addressId);
-                    if (!addressInUse)
-                    {
-                        db.Addresses.Remove(link.Address);
-                    }
-                }
-
-                db.Customers.Remove(customer);
-                db.SaveChanges();
+                service.DeleteCustomer(selectedCustomerId.Value);
 
                 MessageBox.Show(this, $"Customer {name} was deleted.", "Customer Deleted");
                 LoadCustomers();
@@ -428,21 +324,8 @@ namespace BikeShop.Forms
 
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-
-                var orders = db.SalesOrderHeaders
-                    .AsNoTracking()
-                    .Where(o => o.CustomerId == selectedCustomerId)
-                    .OrderByDescending(o => o.OrderDate)
-                    .Select(o => new
-                    {
-                        o.SalesOrderNumber,
-                        o.OrderDate,
-                        Items = o.SalesOrderDetails.Sum(d => (int?)d.OrderQty) ?? 0,
-                        o.TotalDue
-                    })
-                    .ToList();
-
+                CustomerService service = new CustomerService();
+                var orders = service.GetPurchaseHistory(selectedCustomerId.Value);
                 string name = $"{txtLastName.Text.Trim()}, {txtFirstName.Text.Trim()}";
 
                 if (orders.Count == 0)
@@ -483,8 +366,10 @@ namespace BikeShop.Forms
         }
 
         // ---------------- Validation ----------------
+        // Checks the screen input. The business layer (CustomerService) also checks
+        // the data before saving, including that the email is not already used.
 
-        private bool IsValidData(int? customerId)
+        private bool IsValidData()
         {
             return
                 ValidationHelper.IsPresent(txtFirstName, "First Name") &&
@@ -492,7 +377,6 @@ namespace BikeShop.Forms
                 IsValidPhone() &&
                 ValidationHelper.IsPresent(txtEmail, "Email") &&
                 ValidationHelper.IsValidEmail(txtEmail, "Email") &&
-                IsUniqueEmail(customerId) &&
                 ValidationHelper.IsSelected(cboAddressType, "Address Type") &&
                 ValidationHelper.IsPresent(txtAddressLine1, "Address") &&
                 ValidationHelper.IsSelected(cboCountryRegion, "Country") &&
@@ -513,30 +397,6 @@ namespace BikeShop.Forms
             return mskPostalCode.Mask == ""
                 ? ValidationHelper.IsPresent(mskPostalCode, "Zip Code")
                 : ValidationHelper.IsMaskCompleted(mskPostalCode, "Zip Code");
-        }
-
-        private bool IsUniqueEmail(int? customerId)
-        {
-            try
-            {
-                string email = txtEmail.Text.Trim();
-                using var db = DatabaseHelper.CreateContext();
-                bool taken = db.Customers.Any(c => c.EmailAddress == email &&
-                                                   (customerId == null || c.CustomerId != customerId));
-                if (taken)
-                {
-                    MessageBox.Show(this, "Another customer already uses this email address.", ValidationHelper.Title);
-                    txtEmail.Focus();
-                    return false;
-                }
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLogger.Log(ex);
-                MessageBox.Show(ex.GetBaseException().Message);
-                return false;
-            }
         }
 
         // ---------------- Helpers ----------------
