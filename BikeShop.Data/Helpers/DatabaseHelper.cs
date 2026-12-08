@@ -5,15 +5,17 @@ using System.IO;
 
 namespace BikeShop.Helpers
 {
-    internal static class DatabaseHelper
+    public static class DatabaseHelper
     {
-        internal static BikeStoreContext CreateContext()
+        public static BikeStoreContext CreateContext()
         {
             string databasePath = Path.GetFullPath(Path.Combine(
                 AppContext.BaseDirectory,
                 "..",
                 "..",
                 "..",
+                "..",
+                "BikeShop.Data",
                 "Database",
                 "BikeStore.mdf"));
 

@@ -1,5 +1,5 @@
-﻿using BikeShop.Helpers;
-using Microsoft.EntityFrameworkCore;
+using BikeShop.Helpers;
+using BikeShop.Business.Services;
 using System.Linq;
 using System;
 using System.Collections.Generic;
@@ -13,6 +13,7 @@ namespace BikeShop.Forms
 {
     public partial class frmError : Form
     {
+        private readonly ErrorService errorService = new ErrorService();
         private bool ready;
         private bool useDateRange;
         private string searchTerm = string.Empty;
@@ -67,50 +68,11 @@ namespace BikeShop.Forms
         private void LoadErrors()
         {
             if (!ready) return;
-            DateTime start = dtpStartDate.Value;
-            DateTime end = dtpEndDate.Value;
-
-            start = new DateTime(start.Year, start.Month,
-                start.Day, start.Hour, start.Minute, 0);
-
-            end = new DateTime(end.Year, end.Month,
-                end.Day, end.Hour, end.Minute, 0);
-
-            if (useDateRange && start > end)
-            {
-                MessageBox.Show(this, "Start date cannot be after the end date.",
-                    "Invalid Date Range", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                dtpStartDate.Focus();
-                return;
-            }
-
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-                var query = db.ErrorLogs.AsNoTracking();
-                if (useDateRange)
-                {
-                    DateTime exclusiveEnd = end.AddMinutes(1);
-                    query = query.Where(x => x.ErrorTime >= start && x.ErrorTime < exclusiveEnd);
-                }
-                if (!string.IsNullOrWhiteSpace(searchTerm))
-                {
-                    string term = searchTerm;
-                    if (int.TryParse(term, out int id))
-                        query = query.Where(x => x.ErrorLogId == id || x.ErrorNumber == id || x.ErrorMessage.Contains(term));
-                    else
-                        query = query.Where(x => x.ErrorMessage.Contains(term));
-                }
-                // SQL Server severity: 0 informational, 1-10 warning (UI convention),
-                // 11+ error. Application exceptions without SQL severity are errors.
-                switch (cboSeverity.SelectedIndex)
-                {
-                    case 1: query = query.Where(x => x.ErrorSeverity == null || x.ErrorSeverity >= 11); break;
-                    case 2: query = query.Where(x => x.ErrorSeverity >= 1 && x.ErrorSeverity <= 10); break;
-                    case 3: query = query.Where(x => x.ErrorSeverity == 0); break;
-                }
-                var errors = query.OrderByDescending(x => x.ErrorTime)
-                    .ThenByDescending(x => x.ErrorLogId).ToList();
+                var errors = errorService.GetErrors(searchTerm, cboSeverity.SelectedIndex,
+                    useDateRange ? dtpStartDate.Value : null,
+                    useDateRange ? dtpEndDate.Value : null);
                 dgvErrorLogs.Rows.Clear();
                 foreach (var error in errors)
                     dgvErrorLogs.Rows.Add(error.ErrorLogId, error.ErrorTime.ToString("MM/dd/yyyy HH:mm:ss"),
@@ -134,7 +96,7 @@ namespace BikeShop.Forms
 
         private void btnSearch2_Click(object sender, EventArgs e)
         {
-            if (dtpStartDate.Value > dtpEndDate.Value)
+            if (!errorService.IsValidDateRange(dtpStartDate.Value, dtpEndDate.Value))
             {
                 MessageBox.Show(this, "Start date and time cannot be after the end date and time.", "Invalid Date Range",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -162,8 +124,7 @@ namespace BikeShop.Forms
             }
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-                var error = db.ErrorLogs.Find(id);
+                var error = errorService.GetError(id);
                 if (error == null)
                 {
                     MessageBox.Show(this, "This error record no longer exists.");

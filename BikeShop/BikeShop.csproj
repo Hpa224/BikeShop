@@ -9,21 +9,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <None Remove="Database\BikeStore.mdf" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Include="Database\BikeStore.mdf">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.15">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <ProjectReference Include="..\BikeShop.Business\BikeShop.Business.csproj" />
+    <ProjectReference Include="..\BikeShop.Data\BikeShop.Data.csproj" />
     <Compile Update="Properties\Resources.Designer.cs">
       <DesignTime>True</DesignTime>
       <AutoGen>True</AutoGen>
@@ -37,5 +29,9 @@
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
   </ItemGroup>
-
+	
+	<ItemGroup>
+		<InternalsVisibleTo Include="BikeShopTests" />
+	</ItemGroup>
+	
 </Project>

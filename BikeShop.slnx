@@ -1,3 +1,6 @@
 <Solution>
+  <Project Path="BikeShop.Business/BikeShop.Business.csproj" Id="8a7f0242-47a4-4488-96db-8b7977becb6d" />
+  <Project Path="BikeShop.Data/BikeShop.Data.csproj" Id="88ef1f16-1b24-4ec2-86a1-63ded37559a6" />
   <Project Path="BikeShop/BikeShop.csproj" />
+  <Project Path="BikeShopTests/BikeShopTests.csproj" Id="963041c1-eb69-417a-ba54-75c3a934f5a5" />
 </Solution>

@@ -1,4 +1,5 @@
 ﻿using BikeShop.Helpers;
+using BikeShop.Business.Services;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -45,27 +46,13 @@ namespace BikeShop.Forms
         {
             try
             {
-                using var db = DatabaseHelper.CreateContext();
-                var sales = db.SalesOrderDetails
-                    .Where(s => s.SalesOrder.OrderDate >= startDate &&
-                        s.SalesOrder.OrderDate < endDate)
-                    .Select(s => new
-                    {
-                        s.SalesOrder.SalesOrderNumber,
-                        s.SalesOrder.OrderDate,
-                        s.Product.ProductNumber,
-                        s.Product.Name,
-                        s.OrderQty,
-                        s.LineTotal
-                    })
-                    .OrderBy(s => s.OrderDate)
-                    .ToList();
-
+                ReportService service = new ReportService();
+                var sales = service.GetSales(startDate, endDate);
                 dgvSalesReport.AutoGenerateColumns = false;
                 dgvSalesReport.DataSource = sales;
-                lblOrdersAmount.Text = sales.Select(s => s.SalesOrderNumber).Distinct().Count().ToString();
-                lblTotalSalesAmount.Text = sales.Sum(s => s.LineTotal).ToString("C2");
-                lblItemsSoldAmount.Text = sales.Sum(s => s.OrderQty).ToString();
+                lblOrdersAmount.Text = service.GetOrderCount(sales).ToString();
+                lblTotalSalesAmount.Text = service.GetTotalSales(sales).ToString("C2");
+                lblItemsSoldAmount.Text = service.GetItemsSold(sales).ToString();
                 dgvSalesReport.ClearSelection();
                 dgvSalesReport.CurrentCell = null;
             }

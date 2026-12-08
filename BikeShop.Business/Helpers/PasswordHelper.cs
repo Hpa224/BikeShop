@@ -6,13 +6,13 @@ using System.Security.Cryptography;
 
 namespace BikeShop.Helpers
 {
-    internal static class PasswordHelper
+    public static class PasswordHelper
     {
         private const int SaltSize = 16;
         private const int HashSize = 32;
         private const int Iterations = 600000;
 
-        internal static (string Hash, string Salt) HashPassword(string password)
+        public static (string Hash, string Salt) HashPassword(string password)
         {
             byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
             byte[] hash = Rfc2898DeriveBytes.Pbkdf2(
@@ -25,7 +25,7 @@ namespace BikeShop.Helpers
                     Convert.ToBase64String(salt));
         }
 
-        internal static bool VerifyPassword(string password,
+        public static bool VerifyPassword(string password,
                                             string storedHash,
                                             string storedSalt)
         {

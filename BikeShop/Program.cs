@@ -28,7 +28,7 @@ namespace BikeShop
             //Application.Run(new frmMainMenu());
             //Application.Run(new frmError());
             //Application.Run(new frmErrorDetails());
-            // Application.Run(new frmReport());
+            //Application.Run(new frmReport());
             //Application.Run(new frmCustomerMaintenance());
             //Application.Run(new frmReceipt());
             //Application.Run(new frmNewSale());
